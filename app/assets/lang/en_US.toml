@@ -250,8 +250,6 @@ checkingForUpdatesButton = "Vérification des mises à jour.."
 [js.settings.msftLogin]
 errorTitle = "Échec de la connexion à Microsoft"
 errorMessage = "Nous n'avons pas pu authentifier votre compte Microsoft. Veuillez réessayer."
-httpErrorMessage = "La page de connexion Microsoft a renvoyé une erreur HTTP {status}. Relancez le launcher, puis réessayez."
-loadErrorMessage = "La page de connexion Microsoft n'a pas pu être chargée. Veuillez réessayer."
 okButton = "OK"
 
 [js.uibinder.startup]
@@ -261,7 +259,6 @@ closeButton = "Fermer"
 
 [js.uibinder.validateAccount]
 failedMessageTitle = "Échec de l'actualisation de la connexion"
-retryMessage = "Ton compte est toujours enregistré. Réessaie de lancer le jeu dans un instant pour renouveler la connexion."
 failedMessage = "Nous n'avons pas pu actualiser la connexion pour <strong>{account}</strong>. Veuillez sélectionner un autre compte ou vous reconnecter."
 failedMessageSelectAnotherAccount = "Nous n'avons pas pu actualiser la connexion pour <strong>{account}</strong>. Veuillez vous reconnecter."
 loginButton = "Connexion"

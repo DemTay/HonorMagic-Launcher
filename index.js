@@ -138,93 +138,54 @@ ipcMain.handle(SHELL_OPCODE.TRASH_ITEM, async (event, ...args) => {
 app.disableHardwareAcceleration()
 
 
-const MSFT_REDIRECT_URI = new URL('https://login.microsoftonline.com/common/oauth2/nativeclient')
-// The Microsoft popup and logout share cookies. The launcher saves the account separately.
-const MSFT_SESSION_PARTITION = 'microsoft-auth'
+const REDIRECT_URI_PREFIX = 'https://login.microsoftonline.com/common/oauth2/nativeclient?'
 
 // Microsoft Auth Login
 let msftAuthWindow
-ipcMain.on(MSFT_OPCODE.OPEN_LOGIN, (ipcEvent, viewOnSuccess, viewOnClose) => {
+let msftAuthSuccess
+let msftAuthViewSuccess
+let msftAuthViewOnClose
+ipcMain.on(MSFT_OPCODE.OPEN_LOGIN, (ipcEvent, ...arguments_) => {
     if (msftAuthWindow) {
-        ipcEvent.reply(MSFT_OPCODE.REPLY_LOGIN, MSFT_REPLY_TYPE.ERROR, MSFT_ERROR.ALREADY_OPEN, viewOnClose)
+        ipcEvent.reply(MSFT_OPCODE.REPLY_LOGIN, MSFT_REPLY_TYPE.ERROR, MSFT_ERROR.ALREADY_OPEN, msftAuthViewOnClose)
         return
     }
-
-    let finished = false
-    const authWindow = new BrowserWindow({
+    msftAuthSuccess = false
+    msftAuthViewSuccess = arguments_[0]
+    msftAuthViewOnClose = arguments_[1]
+    msftAuthWindow = new BrowserWindow({
         title: LangLoader.queryJS('index.microsoftLoginTitle'),
         backgroundColor: '#222222',
         width: 520,
         height: 600,
         frame: true,
-        icon: getPlatformIcon('SealCircle'),
-        webPreferences: { partition: MSFT_SESSION_PARTITION }
+        icon: getPlatformIcon('SealCircle')
     })
-    msftAuthWindow = authWindow
 
-    authWindow.on('closed', () => {
+    msftAuthWindow.on('closed', () => {
         msftAuthWindow = undefined
-        if (!finished) {
-            ipcEvent.reply(MSFT_OPCODE.REPLY_LOGIN, MSFT_REPLY_TYPE.ERROR, MSFT_ERROR.NOT_FINISHED, viewOnClose)
+    })
+
+    msftAuthWindow.on('close', () => {
+        if(!msftAuthSuccess) {
+            ipcEvent.reply(MSFT_OPCODE.REPLY_LOGIN, MSFT_REPLY_TYPE.ERROR, MSFT_ERROR.NOT_FINISHED, msftAuthViewOnClose)
         }
     })
 
-    function failLogin(httpStatus) {
-        if (finished || authWindow.isDestroyed()) return
+    msftAuthWindow.webContents.on('did-navigate', (_, uri) => {
+        if (uri.startsWith(REDIRECT_URI_PREFIX)) {
+            const queryMap = Object.fromEntries(new URL(uri).searchParams)
 
-        finished = true
-        ipcEvent.reply(MSFT_OPCODE.REPLY_LOGIN, MSFT_REPLY_TYPE.ERROR, MSFT_ERROR.LOAD_FAILED, viewOnClose, httpStatus)
-        authWindow.close()
-    }
+            ipcEvent.reply(MSFT_OPCODE.REPLY_LOGIN, MSFT_REPLY_TYPE.SUCCESS, queryMap, msftAuthViewSuccess, msftAuthViewOnClose)
 
-    function handleCallback(event, uri) {
-        const url = new URL(uri)
-        if (url.origin !== MSFT_REDIRECT_URI.origin || url.pathname !== MSFT_REDIRECT_URI.pathname) {
-            return false
+            msftAuthSuccess = true
+            msftAuthWindow.close()
+            msftAuthWindow = null
         }
-
-        event?.preventDefault()
-        if (finished) return true
-
-        const { code, error, error_description } = Object.fromEntries(url.searchParams)
-        if (!code && !error) {
-            failLogin()
-            return true
-        }
-
-        finished = true
-        ipcEvent.reply(MSFT_OPCODE.REPLY_LOGIN, MSFT_REPLY_TYPE.SUCCESS, { code, error, error_description }, viewOnSuccess, viewOnClose)
-        authWindow.close()
-        return true
-    }
-
-    authWindow.webContents.on('will-navigate', (event) => {
-        handleCallback(event, event.url)
-    })
-    authWindow.webContents.on('will-redirect', (event) => {
-        if (event.isMainFrame) handleCallback(event, event.url)
-    })
-    authWindow.webContents.on('did-navigate', (_, uri, httpStatus) => {
-        if (!handleCallback(null, uri) && httpStatus >= 400) failLogin(httpStatus)
-    })
-    authWindow.webContents.on('did-fail-load', (_, errorCode, _description, _uri, isMainFrame) => {
-        // Chromium reports ERR_ABORTED when a navigation is intentionally cancelled.
-        if (isMainFrame && errorCode !== -3) failLogin()
     })
 
-    const authorizeUrl = new URL('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize')
-    authorizeUrl.search = new URLSearchParams({
-        prompt: 'select_account',
-        client_id: AZURE_CLIENT_ID,
-        response_type: 'code',
-        response_mode: 'query',
-        scope: 'XboxLive.signin offline_access',
-        redirect_uri: MSFT_REDIRECT_URI.href
-    })
-    authWindow.removeMenu()
-    authWindow.loadURL(authorizeUrl.href).catch((error) => {
-        if (error.code !== 'ERR_ABORTED') failLogin()
-    })
+    msftAuthWindow.removeMenu()
+    msftAuthWindow.loadURL(`https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?prompt=select_account&client_id=${AZURE_CLIENT_ID}&response_type=code&scope=XboxLive.signin%20offline_access&redirect_uri=https://login.microsoftonline.com/common/oauth2/nativeclient`)
 })
 
 // Microsoft Auth Logout
@@ -245,8 +206,7 @@ ipcMain.on(MSFT_OPCODE.OPEN_LOGOUT, (ipcEvent, uuid, isLastAccount) => {
         width: 520,
         height: 600,
         frame: true,
-        icon: getPlatformIcon('SealCircle'),
-        webPreferences: { partition: MSFT_SESSION_PARTITION }
+        icon: getPlatformIcon('SealCircle')
     })
 
     msftLogoutWindow.on('closed', () => {

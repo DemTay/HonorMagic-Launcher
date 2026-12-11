@@ -15,8 +15,6 @@ const Lang = require('./langloader')
 
 const log = LoggerUtil.getLogger('AuthManager')
 const AUTH_MODE = { FULL: 0, MS_REFRESH: 1, MC_REFRESH: 2 }
-const SESSION_STATUS = exports.SESSION_STATUS = { VALID: 'valid', RETRY: 'retry', RECONNECT: 'reconnect' }
-const pendingValidations = new WeakMap()
 
 // Error messages
 
@@ -69,10 +67,6 @@ async function fullMicrosoftAuthFlow(entryCode, authMode) {
         if(authMode !== AUTH_MODE.MC_REFRESH) {
             const accessTokenResponse = await MicrosoftAuth.getAccessToken(entryCode, authMode === AUTH_MODE.MS_REFRESH, AZURE_CLIENT_ID)
             if(accessTokenResponse.responseStatus === RestResponseStatus.ERROR) {
-                const error = accessTokenResponse.error?.response?.body?.error
-                if (authMode === AUTH_MODE.MS_REFRESH && (error === 'invalid_grant' || error === 'interaction_required')) {
-                    return Promise.reject(SESSION_STATUS.RECONNECT)
-                }
                 return Promise.reject(microsoftErrorDisplayable(accessTokenResponse.microsoftErrorCode))
             }
             accessToken = accessTokenResponse.data
@@ -175,7 +169,7 @@ exports.removeMicrosoftAccount = async function(uuid){
  * new login will be required.
  * 
  * @param {Object} current The Microsoft account to validate.
- * @returns {Promise.<string>} The outcome of session validation.
+ * @returns {Promise.<boolean>} Whether the access token is valid or was renewed.
  */
 async function validateSelectedMicrosoftAccount(current){
     const now = new Date().getTime()
@@ -183,7 +177,7 @@ async function validateSelectedMicrosoftAccount(current){
     const mcExpired = now >= mcExpiresAt
 
     if(!mcExpired) {
-        return SESSION_STATUS.VALID
+        return true
     }
 
     // MC token expired. Check MS token.
@@ -192,8 +186,6 @@ async function validateSelectedMicrosoftAccount(current){
     const msExpired = now >= msExpiresAt
 
     if(msExpired) {
-        if (!current.microsoft.refresh_token) return SESSION_STATUS.RECONNECT
-
         // MS expired, do full refresh.
         try {
             const res = await fullMicrosoftAuthFlow(current.microsoft.refresh_token, AUTH_MODE.MS_REFRESH)
@@ -202,14 +194,14 @@ async function validateSelectedMicrosoftAccount(current){
                 current.uuid,
                 res.mcToken.access_token,
                 res.accessToken.access_token,
-                res.accessToken.refresh_token ?? current.microsoft.refresh_token,
+                res.accessToken.refresh_token,
                 calculateExpiryDate(now, res.accessToken.expires_in),
                 calculateExpiryDate(now, res.mcToken.expires_in)
             )
             ConfigManager.save()
-            return SESSION_STATUS.VALID
-        } catch(error) {
-            return error === SESSION_STATUS.RECONNECT ? SESSION_STATUS.RECONNECT : SESSION_STATUS.RETRY
+            return true
+        } catch(_err) {
+            return false
         }
     } else {
         // Only MC expired, use existing MS token.
@@ -225,10 +217,10 @@ async function validateSelectedMicrosoftAccount(current){
                 calculateExpiryDate(now, res.mcToken.expires_in)
             )
             ConfigManager.save()
-            return SESSION_STATUS.VALID
+            return true
         }
         catch(_err) {
-            return SESSION_STATUS.RETRY
+            return false
         }
     }
 }
@@ -240,16 +232,7 @@ async function validateSelectedMicrosoftAccount(current){
  * otherwise false.
  */
 exports.validateSelected = async function(){
-    return await exports.getSelectedSessionStatus() === SESSION_STATUS.VALID
-}
-
-exports.getSelectedSessionStatus = async function(){
     const current = ConfigManager.getSelectedAccount()
-    if (current == null) return SESSION_STATUS.RECONNECT
 
-    if (!pendingValidations.has(current)) {
-        const validation = validateSelectedMicrosoftAccount(current).finally(() => pendingValidations.delete(current))
-        pendingValidations.set(current, validation)
-    }
-    return pendingValidations.get(current)
+    return current != null && validateSelectedMicrosoftAccount(current)
 }

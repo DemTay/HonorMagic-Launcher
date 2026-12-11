@@ -354,26 +354,19 @@ document.getElementById('settingsAddMicrosoftAccount').onclick = (e) => {
 ipcRenderer.on(MSFT_OPCODE.REPLY_LOGIN, (_, ...arguments_) => {
     if (arguments_[0] === MSFT_REPLY_TYPE.ERROR) {
 
-        const error = arguments_[1]
         const viewOnClose = arguments_[2]
-        const httpStatus = arguments_[3]
         switchView(getCurrentView(), viewOnClose, 500, 500, () => {
 
-            if (error === MSFT_ERROR.NOT_FINISHED) {
+            if(arguments_[1] === MSFT_ERROR.NOT_FINISHED) {
                 // User cancelled.
                 msftLoginLogger.info('Login cancelled by user.')
                 return
             }
 
-            let message = Lang.queryJS('settings.msftLogin.errorMessage')
-            if (error === MSFT_ERROR.LOAD_FAILED) {
-                message = Number.isInteger(httpStatus)
-                    ? Lang.queryJS('settings.msftLogin.httpErrorMessage', { status: httpStatus })
-                    : Lang.queryJS('settings.msftLogin.loadErrorMessage')
-            }
+            // Unexpected error.
             setOverlayContent(
                 Lang.queryJS('settings.msftLogin.errorTitle'),
-                message,
+                Lang.queryJS('settings.msftLogin.errorMessage'),
                 Lang.queryJS('settings.msftLogin.okButton')
             )
             setOverlayHandler(() => {
@@ -387,14 +380,21 @@ ipcRenderer.on(MSFT_OPCODE.REPLY_LOGIN, (_, ...arguments_) => {
         const viewOnFailure = arguments_[3]
 
         // Error from request to Microsoft.
-        if (queryMap.error) {
+        if (Object.prototype.hasOwnProperty.call(queryMap, 'error')) {
             switchView(getCurrentView(), viewOnFailure, 500, 500, () => {
+                // TODO Dont know what these errors are. Just show them I guess.
+                // This is probably if you messed up the app registration with Azure.      
+                let error = queryMap.error // Error might be 'access_denied' ?
+                let errorDesc = queryMap.error_description
+                console.log('Error getting authCode, is Azure application registered correctly?')
+                console.log(error)
+                console.log(errorDesc)
+                console.log('Full query map: ', queryMap)
                 setOverlayContent(
-                    Lang.queryJS('settings.msftLogin.errorTitle'),
-                    '',
+                    error,
+                    errorDesc,
                     Lang.queryJS('settings.msftLogin.okButton')
                 )
-                document.getElementById('overlayDesc').textContent = queryMap.error_description || queryMap.error
                 setOverlayHandler(() => {
                     toggleOverlay(false)
                 })
