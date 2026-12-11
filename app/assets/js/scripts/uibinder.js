@@ -338,8 +338,21 @@ function mergeModConfiguration(o, n, nReq = false){
 async function validateSelectedAccount(){
     const selectedAcc = ConfigManager.getSelectedAccount()
     if(selectedAcc != null){
-        const val = await AuthManager.validateSelected()
-        if(!val){
+        const status = await AuthManager.getSelectedSessionStatus()
+        if (ConfigManager.getSelectedAccount() !== selectedAcc) return false
+
+        if (status === AuthManager.SESSION_STATUS.RETRY) {
+            setOverlayContent(
+                Lang.queryJS('uibinder.validateAccount.failedMessageTitle'),
+                Lang.queryJS('uibinder.validateAccount.retryMessage'),
+                Lang.queryJS('settings.msftLogin.okButton')
+            )
+            setOverlayHandler(null)
+            toggleOverlay(true)
+            return false
+        }
+
+        if (status === AuthManager.SESSION_STATUS.RECONNECT) {
             ConfigManager.removeAuthAccount(selectedAcc.uuid)
             ConfigManager.save()
             const accLen = Object.keys(ConfigManager.getAuthAccounts()).length
@@ -384,6 +397,7 @@ async function validateSelectedAccount(){
                 }
             })
             toggleOverlay(true, accLen > 0)
+            return false
         } else {
             return true
         }

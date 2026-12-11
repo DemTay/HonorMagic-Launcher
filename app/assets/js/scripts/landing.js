@@ -466,6 +466,10 @@ async function dlAsync(login = true) {
             showLaunchFailure(Lang.queryJS('landing.launch.failureTitle'), 'Connectez-vous pour lancer le jeu.')
             return
         }
+        if (!(await validateSelectedAccount())) {
+            toggleLaunchArea(false)
+            return
+        }
     }
 
     setLaunchDetails(Lang.queryJS('landing.dlAsync.pleaseWait'))
